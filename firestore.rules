@@ -1,0 +1,249 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'abdallaheslam815@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/adminAllowlist/$(request.auth.token.email))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRegistrationId(id) {
+      return id is string && id.size() == 17 && id.matches('^HL-TKH-[0-9]{4}-[0-9]{5}$');
+    }
+
+    function isValidSha256(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidEmailDocId(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 120 &&
+        email.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidRegistrationFields(data, regId) {
+      return data.registrationId is string &&
+        data.registrationId == regId &&
+        isValidRegistrationId(data.registrationId) &&
+        data.fullName is string &&
+        data.fullName.size() >= 5 &&
+        data.fullName.size() <= 120 &&
+        data.nationalId is string &&
+        data.nationalId.size() == 14 &&
+        data.nationalId.matches('^[23][0-9]{13}$') &&
+        isValidSha256(data.nationalIdHash) &&
+        data.nationalIdLast4 is string &&
+        data.nationalIdLast4.size() == 4 &&
+        data.nationalIdLast4 == data.nationalId[10:14] &&
+        data.phone is string &&
+        data.phone.size() == 11 &&
+        data.phone.matches('^01[0125][0-9]{8}$') &&
+        data.jobTitle is string &&
+        data.jobTitle.size() >= 2 &&
+        data.jobTitle.size() <= 80 &&
+        data.staffCategory is string &&
+        data.staffCategory in ['Doctor', 'Nursing'] &&
+        data.department is string &&
+        data.department in ['ICU1', 'ICU2', 'ICU3', 'CCU', 'NICU'] &&
+        data.hospital is string &&
+        data.hospital == 'Toukh Hospital' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRegistrationCreate(data, regId) {
+      return data.keys().hasAll([
+          'registrationId', 'fullName', 'nationalId', 'nationalIdHash',
+          'nationalIdLast4', 'phone', 'jobTitle', 'staffCategory',
+          'department', 'hospital', 'approvalStatus', 'accountCreationStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'registrationId', 'fullName', 'nationalId', 'nationalIdHash',
+          'nationalIdLast4', 'phone', 'jobTitle', 'staffCategory',
+          'department', 'hospital', 'approvalStatus', 'accountCreationStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidRegistrationFields(data, regId) &&
+        data.approvalStatus == 'PENDING_REVIEW' &&
+        data.accountCreationStatus == 'NOT_CREATED' &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidRegistrationUpdate(data, regId) {
+      return data.keys().hasAll([
+          'registrationId', 'fullName', 'nationalId', 'nationalIdHash',
+          'nationalIdLast4', 'phone', 'jobTitle', 'staffCategory',
+          'department', 'hospital', 'approvalStatus', 'accountCreationStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'registrationId', 'fullName', 'nationalId', 'nationalIdHash',
+          'nationalIdLast4', 'phone', 'jobTitle', 'staffCategory',
+          'department', 'hospital', 'approvalStatus', 'accountCreationStatus',
+          'reviewNotes', 'reviewedBy', 'reviewedAt', 'opsReferenceCode',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidRegistrationFields(data, regId) &&
+        data.approvalStatus is string &&
+        data.approvalStatus in ['PENDING_REVIEW', 'APPROVED', 'REJECTED'] &&
+        data.accountCreationStatus is string &&
+        data.accountCreationStatus in ['NOT_CREATED', 'CREATED', 'ACTIVATION_PENDING', 'ACTIVE'] &&
+        (data.accountCreationStatus == 'NOT_CREATED' || data.approvalStatus == 'APPROVED') &&
+        (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120)) &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        (!('opsReferenceCode' in data) || (data.opsReferenceCode is string && data.opsReferenceCode.size() <= 60)) &&
+        data.registrationId == existing().registrationId &&
+        data.hospital == existing().hospital &&
+        data.createdAt == existing().createdAt &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidNationalIdLock(data, lockId) {
+      return isValidSha256(lockId) &&
+        data.keys().hasAll(['registrationId', 'createdAt']) &&
+        data.keys().hasOnly(['registrationId', 'createdAt']) &&
+        isValidRegistrationId(data.registrationId) &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAdminAllowlist(data, adminEmail) {
+      return isValidEmailDocId(adminEmail) &&
+        data.keys().hasAll(['email', 'displayName', 'role', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'role', 'addedBy', 'createdAt']) &&
+        data.email is string &&
+        data.email == adminEmail &&
+        data.displayName is string &&
+        data.displayName.size() >= 2 &&
+        data.displayName.size() <= 100 &&
+        data.role is string &&
+        data.role in ['SUPER_ADMIN', 'ADMIN'] &&
+        data.addedBy is string &&
+        data.addedBy.size() >= 5 &&
+        data.addedBy.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'action', 'actorEmail', 'actorUid', 'targetRegistrationId',
+          'targetName', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'action', 'actorEmail', 'actorUid', 'targetRegistrationId',
+          'targetName', 'details', 'createdAt'
+        ]) &&
+        data.action is string &&
+        data.action in [
+          'APPROVE', 'REJECT', 'EDIT', 'ACCOUNT_STATUS_UPDATE',
+          'EXPORT_XLSX', 'EXPORT_CSV', 'EXPORT_HANDOVER',
+          'SHEETS_SYNC', 'DELETE',
+          'ADMIN_ADDED', 'ADMIN_REMOVED'
+        ] &&
+        data.actorEmail is string &&
+        data.actorEmail.size() >= 3 &&
+        data.actorEmail.size() <= 120 &&
+        data.actorUid is string &&
+        data.actorUid == request.auth.uid &&
+        data.targetRegistrationId is string &&
+        data.targetRegistrationId.size() >= 1 &&
+        data.targetRegistrationId.size() <= 40 &&
+        data.targetName is string &&
+        data.targetName.size() >= 1 &&
+        data.targetName.size() <= 120 &&
+        data.details is string &&
+        data.details.size() >= 1 &&
+        data.details.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    match /registrations/{registrationId} {
+      allow get: if isValidRegistrationId(registrationId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidRegistrationId(registrationId) &&
+        isValidRegistrationCreate(incoming(), registrationId) &&
+        existsAfter(/databases/$(database)/documents/nationalIdLocks/$(incoming().nationalIdHash)) &&
+        getAfter(/databases/$(database)/documents/nationalIdLocks/$(incoming().nationalIdHash)).data.registrationId == registrationId;
+      allow update: if isValidRegistrationId(registrationId) &&
+        isValidRegistrationUpdate(incoming(), registrationId) &&
+        isAdmin() && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'approvalStatus', 'accountCreationStatus', 'reviewNotes', 'reviewedBy', 'reviewedAt', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'accountCreationStatus', 'opsReferenceCode', 'reviewedBy', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'nationalId', 'nationalIdHash', 'nationalIdLast4',
+            'phone', 'jobTitle', 'staffCategory', 'department',
+            'reviewNotes', 'reviewedBy', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidRegistrationId(registrationId) && isAdmin();
+    }
+
+    match /nationalIdLocks/{nidHash} {
+      allow get: if isValidSha256(nidHash) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidSha256(nidHash) &&
+        isValidNationalIdLock(incoming(), nidHash) &&
+        existsAfter(/databases/$(database)/documents/registrations/$(incoming().registrationId)) &&
+        getAfter(/databases/$(database)/documents/registrations/$(incoming().registrationId)).data.nationalIdHash == nidHash;
+      allow update: if false;
+      allow delete: if isValidSha256(nidHash) && isAdmin();
+    }
+
+    match /adminAllowlist/{adminEmail} {
+      allow get: if isValidEmailDocId(adminEmail) && isVerifiedUser() && (adminEmail == request.auth.token.email || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidEmailDocId(adminEmail) && isAdmin() && isValidAdminAllowlist(incoming(), adminEmail);
+      allow update: if false;
+      allow delete: if isValidEmailDocId(adminEmail) && isAdmin() && adminEmail != 'abdallaheslam815@gmail.com';
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming());
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

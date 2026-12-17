@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "Registration": {
+      "title": "Registration",
+      "description": "Toukh Hospital doctor or nursing staff onboarding record submitted for HOLOUL review and HOSPITAL OPS handover.",
+      "type": "object",
+      "properties": {
+        "registrationId": {
+          "type": "string",
+          "description": "Unique Registration Reference ID (e.g. HL-TKH-2026-10482).",
+          "pattern": "^HL-TKH-[0-9]{4}-[0-9]{5}$",
+          "minLength": 17,
+          "maxLength": 17
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full legal name of the doctor or nurse.",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "nationalId": {
+          "type": "string",
+          "description": "14-digit Egyptian National ID (protected PII, admin-only read).",
+          "pattern": "^[23][0-9]{13}$",
+          "minLength": 14,
+          "maxLength": 14
+        },
+        "nationalIdHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the 14-digit Egyptian National ID for duplicate locking.",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "nationalIdLast4": {
+          "type": "string",
+          "description": "Last 4 digits of National ID for masked admin list display.",
+          "pattern": "^[0-9]{4}$",
+          "minLength": 4,
+          "maxLength": 4
+        },
+        "phone": {
+          "type": "string",
+          "description": "Egyptian mobile number (11 digits starting with 010, 011, 012, or 015).",
+          "pattern": "^01[0125][0-9]{8}$",
+          "minLength": 11,
+          "maxLength": 11
+        },
+        "jobTitle": {
+          "type": "string",
+          "description": "Clinical job title at Toukh Hospital.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "staffCategory": {
+          "type": "string",
+          "description": "Clinical staff classification.",
+          "enum": ["Doctor", "Nursing"],
+          "maxLength": 20
+        },
+        "department": {
+          "type": "string",
+          "description": "Critical care unit assignment at Toukh Hospital.",
+          "enum": ["ICU1", "ICU2", "ICU3", "CCU", "NICU"],
+          "maxLength": 10
+        },
+        "hospital": {
+          "type": "string",
+          "description": "Assigned facility name.",
+          "enum": ["Toukh Hospital"],
+          "maxLength": 40
+        },
+        "approvalStatus": {
+          "type": "string",
+          "description": "Administrator review status.",
+          "enum": ["PENDING_REVIEW", "APPROVED", "REJECTED"],
+          "maxLength": 20
+        },
+        "accountCreationStatus": {
+          "type": "string",
+          "description": "HOLOUL HOSPITAL OPS provisioning handover status (no passwords stored).",
+          "enum": ["NOT_CREATED", "CREATED", "ACTIVATION_PENDING", "ACTIVE"],
+          "maxLength": 25
+        },
+        "reviewNotes": {
+          "type": "string",
+          "description": "Optional administrator review or rejection notes.",
+          "maxLength": 500
+        },
+        "reviewedBy": {
+          "type": "string",
+          "description": "Email of the administrator who reviewed or updated the record.",
+          "maxLength": 120
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of last admin review."
+        },
+        "opsReferenceCode": {
+          "type": "string",
+          "description": "Optional non-credential HOSPITAL OPS employee reference code.",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last modification."
+        }
+      },
+      "required": [
+        "registrationId",
+        "fullName",
+        "nationalId",
+        "nationalIdHash",
+        "nationalIdLast4",
+        "phone",
+        "jobTitle",
+        "staffCategory",
+        "department",
+        "hospital",
+        "approvalStatus",
+        "accountCreationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NationalIdLock": {
+      "title": "NationalIdLock",
+      "description": "Write-only uniqueness lock keyed by SHA-256 National ID hash to prevent duplicate registrations without exposing PII.",
+      "type": "object",
+      "properties": {
+        "registrationId": {
+          "type": "string",
+          "pattern": "^HL-TKH-[0-9]{4}-[0-9]{5}$",
+          "minLength": 17,
+          "maxLength": 17
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["registrationId", "createdAt"]
+    },
+    "AdminAllowlist": {
+      "title": "AdminAllowlist",
+      "description": "Authorized HOLOUL administrator emails permitted to review PII and export handover packages.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["SUPER_ADMIN", "ADMIN"],
+          "maxLength": 20
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "role", "addedBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit log tracking approvals, rejections, edits, account status transitions, and exports.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "APPROVE",
+            "REJECT",
+            "EDIT",
+            "ACCOUNT_STATUS_UPDATE",
+            "EXPORT_XLSX",
+            "EXPORT_CSV",
+            "EXPORT_HANDOVER",
+            "SHEETS_SYNC",
+            "DELETE",
+            "ADMIN_ADDED",
+            "ADMIN_REMOVED"
+          ],
+          "maxLength": 40
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetRegistrationId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "targetName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["action", "actorEmail", "actorUid", "targetRegistrationId", "targetName", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/Registration" },
+      "description": "Staff onboarding registrations for Toukh Hospital. Public create-only; admin-only read/update/delete."
+    },
+    "/nationalIdLocks/{nidHash}": {
+      "schema": { "$ref": "#/entities/NationalIdLock" },
+      "description": "Atomic duplicate National ID lock documents paired with registration creation."
+    },
+    "/adminAllowlist/{adminEmail}": {
+      "schema": { "$ref": "#/entities/AdminAllowlist" },
+      "description": "Authorized HOLOUL company administrators."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin audit log entries."
+    }
+  }
+}
